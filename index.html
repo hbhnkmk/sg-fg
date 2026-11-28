@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Ghidra Web Console – MiniW</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; background:#0d1117; color:#e6edf3; padding:20px; max-width:1000px; margin:auto; }
+  h1 { font-size:20px; }
+  .card { background:#161b22; border:1px solid #30363d; border-radius:10px; padding:16px; margin-bottom:16px; }
+  button { padding:9px 16px; border:none; border-radius:7px; font-weight:600; cursor:pointer; margin-right:6px; }
+  .primary { background:#238636; color:#fff; }
+  .secondary { background:#21262d; color:#e6edf3; border:1px solid #30363d; }
+  button:hover { filter:brightness(1.15); }
+  input { padding:9px 12px; background:#0d1117; color:#e6edf3; border:1px solid #30363d; border-radius:7px; font-family:ui-monospace; font-size:13px; }
+  input:focus { outline:none; border-color:#2f81f7; }
+  pre { background:#0d1117; border:1px solid #30363d; border-radius:8px; padding:14px; overflow:auto; max-height:400px; white-space:pre-wrap; font-family:ui-monospace; font-size:12px; color:#7ee787; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  .badge { padding:3px 9px; border-radius:20px; font-size:12px; font-weight:600; }
+  .ok { background:#1a7f37; color:#fff; }
+  .err { background:#da3633; color:#fff; }
+  .warn { background:#9e6a03; color:#fff; }
+  .item { padding:8px 10px; border-bottom:1px solid #30363d; font-size:12.5px; font-family:ui-monospace; }
+  .item:last-child { border-bottom:none; }
+  .addr { color:#8b949e; }
+  .val { color:#79c0ff; word-break:break-all; }
+  .fn { color:#d2a8ff; }
+  .hint { font-size:12px; color:#8b949e; margin-top:6px; line-height:1.5; }
+</style>
+</head>
+<body>
+
+<h1>🔬 Ghidra Web Console – Mini World</h1>
+
+<div class="card">
+  <b>1. Import & phân tích binary</b>
+  <div class="hint">Lần đầu mất 30 phút–1 giờ tuỳ máy. Chạy 1 lần duy nhất.</div>
+  <div class="row">
+    <button class="primary" onclick="act('analyze')">▶ Import + Analyze</button>
+    <span id="st-analyze" class="badge warn">Chưa chạy</span>
+  </div>
+</div>
+
+<div class="card">
+  <b>2. Restore symbol từ Il2CppDumper</b>
+  <div class="hint">Chạy sau khi đã có il2cpp_out/ghidra_with_struct.py + script.json</div>
+  <div class="row">
+    <button class="primary" onclick="act('restore')">🔧 Restore symbols</button>
+    <span id="st-restore" class="badge warn">Chưa chạy</span>
+  </div>
+</div>
+
+<div class="card">
+  <b>3. Tìm hàm / chuỗi</b>
+  <div class="row">
+    <input id="kw" placeholder="vd: auth, rent_server, HMAC, secret..." style="flex:1; min-width:200px" value="rent_server">
+    <button class="primary" onclick="search()">🔍 Tìm</button>
+  </div>
+  <div style="margin-top:14px;">
+    <div style="font-size:12px; color:#8b949e; margin-bottom:6px;">Chuỗi khớp:</div>
+    <div id="strings" style="background:#0d1117; border:1px solid #30363d; border-radius:8px; max-height:240px; overflow:auto;">
+      <div class="item" style="color:#8b949e;">Chưa tìm...</div>
+    </div>
+  </div>
+  <div style="margin-top:14px;">
+    <div style="font-size:12px; color:#8b949e; margin-bottom:6px;">Hàm khớp:</div>
+    <div id="functions" style="background:#0d1117; border:1px solid #30363d; border-radius:8px; max-height:240px; overflow:auto;">
+      <div class="item" style="color:#8b949e;">Chưa tìm...</div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <b>Log</b>
+  <pre id="log">Sẵn sàng...</pre>
+</div>
+
+<script>
+const API = "http://localhost:3000";
+const $ = id => document.getElementById(id);
+
+function setStatus(id, ok, msg) {
+  const el = $(id);
+  el.className = "badge " + (ok ? "ok" : "err");
+  el.textContent = msg;
+}
+function log(s) { $("log").textContent = s; }
+
+async function act(action) {
+  const stId = "st-" + action;
+  setStatus(stId, false, "Đang chạy...");
+  log("⏳ " + action + " ... (có thể mất vài chục phút)");
+  try {
+    const r = await fetch(API + "/" + action, { method: "POST" });
+    const j = await r.json();
+    if (j.ok) {
+      setStatus(stId, true, "✅ Xong");
+      log("✅ " + action + " xong\n\n--- STDOUT ---\n" + (j.stdout || "").slice(-4000));
+    } else {
+      setStatus(stId, false, "❌ Lỗi");
+      log("❌ " + action + " lỗi\n\n" + JSON.stringify(j, null, 2));
+    }
+  } catch (e) {
+    setStatus(stId, false, "❌ Mất kết nối");
+    log("❌ Không gọi được backend: " + e.message + "\n\nBackend đã chạy chưa? (node server.js)");
+  }
+}
+
+async function search() {
+  const kw = $("kw").value.trim();
+  if (!kw) return;
+  log("🔍 Đang tìm: " + kw);
+  $("strings").innerHTML = '<div class="item" style="color:#8b949e;">Đang tìm...</div>';
+  $("functions").innerHTML = '<div class="item" style="color:#8b949e;">Đang tìm...</div>';
+  try {
+    const r = await fetch(API + "/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keyword: kw }),
+    });
+    const j = await r.json();
+    if (!j.ok) {
+      log("❌ Lỗi: " + JSON.stringify(j, null, 2));
+      return;
+    }
+    if (j.strings.length === 0) {
+      $("strings").innerHTML = '<div class="item" style="color:#8b949e;">Không có chuỗi khớp</div>';
+    } else {
+      $("strings").innerHTML = j.strings.map(s =>
+        `<div class="item"><span class="addr">${s.address}</span> &nbsp; <span class="val">${escapeHtml(s.value)}</span></div>`
+      ).join("");
+    }
+    if (j.functions.length === 0) {
+      $("functions").innerHTML = '<div class="item" style="color:#8b949e;">Không có hàm khớp</div>';
+    } else {
+      $("functions").innerHTML = j.functions.map(f =>
+        `<div class="item"><span class="addr">${f.address}</span> &nbsp; <span class="fn">${escapeHtml(f.name)}</span><br><span class="val">${escapeHtml(f.signature)}</span></div>`
+      ).join("");
+    }
+    log(`✅ Tìm xong: ${j.strings.length} chuỗi, ${j.functions.length} hàm khớp "${kw}"`);
+  } catch (e) {
+    log("❌ Lỗi: " + e.message);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+</script>
+</body>
+</html>
