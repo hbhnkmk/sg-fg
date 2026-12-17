@@ -1,0 +1,9 @@
+pycache/
+*.pyc
+*.pyo
+.env
+venv/
+.venv/
+*.log
+huy_api_cmd.json
+huy_api_res.json
